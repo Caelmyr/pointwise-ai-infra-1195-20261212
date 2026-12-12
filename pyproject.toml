@@ -1,0 +1,10 @@
+[project]
+name = "dedup-scope"
+version = "0.1.0"
+description = "Audit the release of a duplicate-detection model from privacy-grouped score exports"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

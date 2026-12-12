@@ -1,0 +1,24 @@
+{
+  "campaign": "dupe-q",
+  "anchor": 500,
+  "low": 500,
+  "high": 800,
+  "reference": {
+    "population": "3bced0a99f72ad83287ae03d9715bc9a7623729c79267091f9ec403327e28617",
+    "fold": "confirmed-duplicates",
+    "model": "ranker-17",
+    "fragments": [
+      {"id": "read-01", "bins": [[0, 500, 30], [500, 700, 15], [700, 1001, 5]]},
+      {"id": "read-02", "bins": [[0, 500, 25], [500, 700, 20], [700, 1001, 5]]}
+    ]
+  },
+  "challenger": {
+    "population": "3bced0a99f72ad83287ae03d9715bc9a7623729c79267091f9ec403327e28617",
+    "fold": "confirmed-duplicates",
+    "model": "ranker-18",
+    "fragments": [
+      {"id": "report-b", "bins": [[0, 500, 0], [500, 700, 20], [700, 800, 25], [800, 1001, 5]]},
+      {"id": "report-a", "bins": [[0, 500, 0], [500, 700, 30], [700, 800, 15], [800, 1001, 5]]}
+    ]
+  }
+}

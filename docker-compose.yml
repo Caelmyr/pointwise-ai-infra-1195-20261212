@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:24334:8080"
+    volumes:
+      - rollout-state:/state
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8080/healthz', timeout=2).status == 200"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+volumes:
+  rollout-state:
