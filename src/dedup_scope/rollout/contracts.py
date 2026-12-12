@@ -43,6 +43,8 @@ class Decision:
     certificate: str | None
     model: str | None
     applied_threshold: int | None
+    fallback_model: str | None = None
+    certificate_scope: list[int] | None = None
 
     def wire(self) -> dict:
         return {
@@ -57,4 +59,6 @@ class Decision:
             "certificate": self.certificate,
             "model": self.model,
             "applied_threshold": self.applied_threshold,
+            "fallback_model": self.fallback_model,
+            "certificate_scope": self.certificate_scope,
         }

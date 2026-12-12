@@ -3,9 +3,12 @@
 from ..cohort.contracts import Evidence
 from ..cohort.service import campaign_key, evidence_identity, read_evidence, summarize
 from ..diagnostic.service import reading_at
+from ..interval.service import range_commitment
 from ..journal.service import Cursor, Journal
-from .certificate import corroborate, decode_certificate, make_point_certificate
-from .contracts import CampaignConflict, Certificate, MissingCampaign
+from .certificate import (
+    corroborate, decode_certificate, make_point_certificate, make_range_certificate,
+)
+from .contracts import CampaignConflict, CannotIssue, Certificate, MissingCampaign
 
 
 EVIDENCE_STREAM = "evidence"
@@ -53,11 +56,37 @@ def issue(journal: Journal, campaign: str) -> dict:
         evidence = require_evidence(cursor, campaign)
         prior = find_certificate(cursor, evidence)
         if prior is not None:
+            if prior.is_range:
+                raise CannotIssue(
+                    f"campaign {campaign} already holds range certificate {prior.number}; "
+                    "only one central issue is allowed"
+                )
             return dict(prior.wire(), created=False)
         reading = reading_at(evidence, evidence.anchor)
         cert = make_point_certificate(evidence, reading)
         cursor.append(CERTIFICATE_STREAM, campaign, cert.wire(), 0)
         return dict(cert.wire(), created=True)
+
+
+def preview_range(journal: Journal, campaign: str, low: int, high: int) -> dict:
+    """Compute the conservative range promise without consuming the signing slot."""
+    evidence = current_evidence(journal, campaign)
+    return range_commitment(evidence, low, high).wire()
+
+
+def issue_range(journal: Journal, campaign: str, low: int, high: int) -> dict:
+    """Sign the single central certificate as a uniform whole-range guarantee."""
+    with journal.transaction(write=True) as cursor:
+        evidence = require_evidence(cursor, campaign)
+        prior = find_certificate(cursor, evidence)
+        if prior is not None:
+            raise CannotIssue(
+                f"campaign {campaign} already holds certificate {prior.number}; only one central issue is allowed"
+            )
+        commitment = range_commitment(evidence, low, high)
+        cert = make_range_certificate(evidence, commitment)
+        cursor.append(CERTIFICATE_STREAM, campaign, cert.wire(), 0)
+        return dict(cert.wire(), created=True, worst_thresholds=list(commitment.worst_thresholds))
 
 
 def issued(journal: Journal, campaign: str) -> dict:
@@ -79,8 +108,12 @@ def audit_release(journal: Journal, campaign: str) -> dict:
         certificate = find_certificate(cursor, evidence)
         if certificate is None:
             return dict(audit, status="unsigned", certificate=None)
-        anchor = reading_at(evidence, evidence.anchor)
-        actual = anchor.rates.improvement if anchor.rates is not None else None
+        if certificate.is_range:
+            commitment = range_commitment(evidence, certificate.scope_low, certificate.scope_high)
+            actual = commitment.uniform_gain
+        else:
+            anchor = reading_at(evidence, evidence.anchor)
+            actual = anchor.rates.improvement if anchor.rates is not None else None
         return dict(
             audit,
             status="verified" if actual == certificate.gain else "inconsistent",

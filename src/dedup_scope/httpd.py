@@ -7,18 +7,22 @@ from urllib.parse import parse_qs, urlsplit
 
 from .cohort.service import parse_document
 from .diagnostic.service import read_points
+from .interval.service import interval_report
 from .journal.contracts import JournalConflict
 from .journal.service import Journal, browse
 from .observatory.service import inspection
 from .publication.contracts import CampaignConflict, CannotIssue, MissingCampaign
-from .publication.service import current_evidence, issue, put_evidence
+from .publication.service import current_evidence, issue, issue_range, put_evidence
 from .rollout.contracts import MissingReceipt, MissingSite
 from .rollout.service import configure, deploy, receipt
 
 
 _ROUTE_LIST = {
-    "GET": ["/healthz", "/routes", "/inspection", "/diagnosis", "/journal", "/receipt"],
-    "POST": ["/evidence", "/issue", "/site", "/deploy"],
+    "GET": [
+        "/healthz", "/routes", "/inspection", "/diagnosis", "/interval",
+        "/journal", "/receipt",
+    ],
+    "POST": ["/evidence", "/issue", "/issue-range", "/site", "/deploy"],
 }
 MAX_BODY = 8 * 1024 * 1024
 
@@ -61,6 +65,9 @@ def dispatch(journal: Journal, method: str, target: str, data: dict | None = Non
         if path.path == "/diagnosis":
             points = [int(chunk) for chunk in named(query, "thresholds").split(",")]
             return HTTPStatus.OK, read_points(current_evidence(journal, campaign), points)
+        if path.path == "/interval":
+            points = [int(chunk) for chunk in named(query, "thresholds").split(",")]
+            return HTTPStatus.OK, interval_report(current_evidence(journal, campaign), points)
         return HTTPStatus.OK, receipt(journal, campaign, named(query, "site"), named(query, "request"))
     if path.path == "/evidence":
         result = put_evidence(journal, body)
@@ -69,6 +76,9 @@ def dispatch(journal: Journal, method: str, target: str, data: dict | None = Non
     if path.path == "/issue":
         result = issue(journal, campaign)
         return HTTPStatus.CREATED if result["created"] else HTTPStatus.OK, result
+    if path.path == "/issue-range":
+        result = issue_range(journal, campaign, int(named(body, "low")), int(named(body, "high")))
+        return HTTPStatus.CREATED, result
     site = named(body, "site")
     if path.path == "/site":
         result = configure(journal, campaign, site, body.get("threshold"), named(body, "minimum_gain"),

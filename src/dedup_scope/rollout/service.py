@@ -4,7 +4,7 @@ from ..cohort.service import campaign_key, consumer_key, request_key
 from ..journal.service import Cursor, Journal
 from ..publication.service import find_certificate, require_evidence
 from .contracts import MissingReceipt, MissingSite, Profile, RolloutError
-from .decision import baseline_decision, parse_profile, profile_at
+from .decision import baseline_decision, parse_profile, profile_at, scope_decision
 
 
 PROFILE_STREAM = "site"
@@ -50,6 +50,26 @@ def site_status(journal: Journal, campaign: str, site: str, revision: int | None
 
 
 def deploy(journal: Journal, campaign: str, site: str, request: str) -> dict:
+    key = request_identity(campaign, site, request)
+    with journal.transaction(write=True) as cursor:
+        existing = cursor.latest(RECEIPT_STREAM, key)
+        if existing is not None:
+            return existing.payload
+        evidence = require_evidence(cursor, campaign)
+        profile = require_site(cursor, campaign, site)
+        cert = find_certificate(cursor, evidence)
+        result = scope_decision(profile, request, cert).wire()
+        cursor.append(RECEIPT_STREAM, key, result, 0)
+        return result
+
+
+def deploy_legacy_gate(journal: Journal, campaign: str, site: str, request: str) -> dict:
+    """Reproduce the historical gain-only gate (no scope check) for regression.
+
+    This deliberately bypasses the certificate scope so the failure mode
+    "correct statistics, but a deploy gate that never checks the scope" can be
+    demonstrated and locked down by tests. It is never used by the real deploy.
+    """
     key = request_identity(campaign, site, request)
     with journal.transaction(write=True) as cursor:
         existing = cursor.latest(RECEIPT_STREAM, key)

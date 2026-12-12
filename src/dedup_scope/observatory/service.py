@@ -26,7 +26,12 @@ def inspection(journal: Journal, campaign: str, site: str | None = None) -> dict
         if site is not None:
             profile = require_site(cursor, campaign, site)
             result["site"] = profile.wire()
-            result["at_published_threshold"] = certificate is not None and profile.threshold == certificate.threshold
+            if certificate is not None and certificate.is_range:
+                result["at_published_threshold"] = certificate.covers(profile.threshold)
+            else:
+                result["at_published_threshold"] = (
+                    certificate is not None and profile.threshold == certificate.threshold
+                )
         return result
 
 
@@ -92,3 +97,56 @@ def run_demo(journal: Journal, raw: dict) -> dict:
     priority = deploy(journal, campaign, "priority", "demo-launch")
     return {"certificate": certificate, "standard": standard, "priority": priority,
             "release": inspection(journal, campaign)}
+
+
+def run_range_demo(journal: Journal, raw: dict) -> dict:
+    """Wide strategy: one uniform [anchor, high] certificate at gain 0."""
+    from ..publication.service import issue_range, put_evidence
+    from ..rollout.service import configure, deploy
+
+    summary = put_evidence(journal, raw)
+    campaign = summary["campaign"]
+    low, high = summary["threshold_limits"]
+    certificate = issue_range(journal, campaign, low, high)
+    configure(journal, campaign, "standard", low, "0", 0)
+    configure(journal, campaign, "priority", low, "1/3", 0)
+    standard_500 = deploy(journal, campaign, "standard", "range-standard-500")
+    priority_500 = deploy(journal, campaign, "priority", "range-priority-500")
+    # Standard site is allowed to retune anywhere inside the signed span.
+    retune = min(700, high)
+    configure(journal, campaign, "standard", retune, "0", 1)
+    standard_retuned = deploy(journal, campaign, "standard", "range-standard-retuned")
+    # The priority site's 1/3 requirement cannot be met by the uniform 0 promise.
+    return {
+        "strategy": "wide_range",
+        "certificate": certificate,
+        "standard_at_anchor": standard_500,
+        "priority_at_anchor": priority_500,
+        "standard_retuned": standard_retuned,
+        "release": inspection(journal, campaign),
+    }
+
+
+def run_scope_demo(journal: Journal, raw: dict) -> dict:
+    """Narrow strategy: strong anchor certificate, then a retune past its scope."""
+    from ..publication.service import issue, put_evidence
+    from ..rollout.service import configure, deploy, receipt
+
+    summary = put_evidence(journal, raw)
+    campaign, anchor = summary["campaign"], summary["anchor"]
+    certificate = issue(journal, campaign)
+    configure(journal, campaign, "standard", anchor, "0", 0)
+    first = deploy(journal, campaign, "standard", "scope-launch-500")
+    # Move the same site past the point certificate's single-threshold scope.
+    configure(journal, campaign, "standard", 700, "0", 1)
+    second = deploy(journal, campaign, "standard", "scope-launch-700")
+    reopened = Journal(journal.path)
+    historical = receipt(reopened, campaign, "standard", "scope-launch-500")
+    return {
+        "strategy": "narrow_anchor",
+        "certificate": certificate,
+        "launch_at_500": first,
+        "request_at_700": second,
+        "historical_500_receipt": historical,
+        "release": inspection(reopened, campaign),
+    }

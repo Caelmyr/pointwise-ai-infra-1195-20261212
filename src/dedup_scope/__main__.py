@@ -9,10 +9,15 @@ from tempfile import TemporaryDirectory
 from .cohort.service import load_document
 from .diagnostic.service import read_points, shared_edges, window_overview
 from .httpd import serve
+from .interval.service import interval_report, range_commitment
 from .journal.contracts import JournalError
 from .journal.service import Journal, browse, stream_sizes
-from .observatory.service import benchmark, exercise, inspection, run_demo
-from .publication.service import audit_release, current_evidence, issue, issued, put_evidence
+from .observatory.service import (
+    benchmark, exercise, inspection, run_demo, run_range_demo, run_scope_demo,
+)
+from .publication.service import (
+    audit_release, current_evidence, issue, issue_range, issued, put_evidence,
+)
 from .rollout.service import configuration_history, configure, deploy, receipt, site_status
 
 
@@ -25,6 +30,23 @@ def staged_commands(subcommands) -> None:
     diagnose = subcommands.add_parser("diagnose", help="look up one or more integer thresholds")
     diagnose.add_argument("campaign")
     diagnose.add_argument("thresholds", type=int, nargs="+")
+    interval = subcommands.add_parser(
+        "interval", help="conservative coarse-bucket gain bounds at thresholds",
+    )
+    interval.add_argument("campaign")
+    interval.add_argument("thresholds", type=int, nargs="+")
+    promise = subcommands.add_parser(
+        "promise", help="uniform conservative gain a whole threshold span can honor",
+    )
+    promise.add_argument("campaign")
+    promise.add_argument("lower", type=int)
+    promise.add_argument("upper", type=int)
+    issue_range = subcommands.add_parser(
+        "issue-range", help="sign the single certificate as a whole-range commitment",
+    )
+    issue_range.add_argument("campaign")
+    issue_range.add_argument("lower", type=int)
+    issue_range.add_argument("upper", type=int)
     for name in ("shared", "issue", "certificate", "audit"):
         subcommands.add_parser(name).add_argument("campaign")
     window = subcommands.add_parser("window", help="show the published edges in a range")
@@ -71,6 +93,14 @@ def options(argv: list[str] | None = None):
     subcommands.add_parser("stats")
     demo = subcommands.add_parser("demo", help="show a normal evidence-to-rollout workflow")
     demo.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
+    range_demo = subcommands.add_parser(
+        "demo-range", help="wide-range strategy: continuity across [anchor, high] at gain 0",
+    )
+    range_demo.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
+    scope_demo = subcommands.add_parser(
+        "demo-scope", help="narrow strategy: strong anchor gain, retune past scope is rejected",
+    )
+    scope_demo.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
     bench = subcommands.add_parser("bench", help="measure the histogram processing path")
     bench.add_argument("--rounds", type=int, default=25)
     bench.add_argument("--fragments", type=int, default=32)
@@ -105,6 +135,12 @@ def run(args, journal: Journal):
         return inspection(journal, campaign, args.site)
     if operation == "diagnose":
         return read_points(current_evidence(journal, campaign), args.thresholds)
+    if operation == "interval":
+        return interval_report(current_evidence(journal, campaign), args.thresholds)
+    if operation == "promise":
+        return range_commitment(current_evidence(journal, campaign), args.lower, args.upper).wire()
+    if operation == "issue-range":
+        return issue_range(journal, campaign, args.lower, args.upper)
     if operation == "shared":
         return shared_edges(current_evidence(journal, campaign))
     if operation == "window":
@@ -130,6 +166,20 @@ def main(argv: list[str] | None = None) -> int:
                     data = run_demo(Journal(Path(temporary) / "release.sqlite"), raw)
             else:
                 data = run_demo(Journal(args.db), raw)
+        elif args.command == "demo-range":
+            raw = load_document(args.fixture)
+            if args.db is None:
+                with TemporaryDirectory() as temporary:
+                    data = run_range_demo(Journal(Path(temporary) / "release.sqlite"), raw)
+            else:
+                data = run_range_demo(Journal(args.db), raw)
+        elif args.command == "demo-scope":
+            raw = load_document(args.fixture)
+            if args.db is None:
+                with TemporaryDirectory() as temporary:
+                    data = run_scope_demo(Journal(Path(temporary) / "release.sqlite"), raw)
+            else:
+                data = run_scope_demo(Journal(args.db), raw)
         elif args.command == "bench":
             data = benchmark(args.rounds, args.fragments).wire()
         elif args.command == "fuzz":
